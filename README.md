@@ -1,6 +1,8 @@
-# Duavia Core
+# Duavia Core for REST API integration and two-way data sync
 
-Shared source for the [PHP](https://github.com/duavia/duavia-php) and [JavaScript](https://github.com/duavia/duavia-js) editions. The PHP edition carries this source directly. The JavaScript build pins it through its core submodule. Use the edition repositories to install an HTTP server.
+Duavia Core maps existing database tables to API objects, checks partner permissions and tracks delivery of changes in both directions. It includes the React Admin Center, OpenAPI contracts and MySQL change data capture (CDC) readers.
+
+To run Duavia, install the [PHP edition](https://github.com/duavia/duavia-php) or the [JavaScript edition for Node.js](https://github.com/duavia/duavia-js). PHP includes the shared source directly. The JavaScript build pins it through its core submodule.
 
 | Directory | Shared components |
 |---|---|

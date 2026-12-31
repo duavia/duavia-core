@@ -6,20 +6,29 @@ RUN --mount=type=cache,target=/root/.npm npm install --prefer-offline --no-fund 
 COPY admin/ ./
 COPY locales/admin /app/locales/admin
 RUN npm run build
-FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS go-binlog
-ARG TARGETARCH
+FROM golang:1.26-bookworm AS native-build
+ARG CONNECTOR
+RUN apt-get update && apt-get install -y --no-install-recommends unixodbc-dev libmariadb-dev libjson-c-dev zlib1g-dev libzstd-dev libcurl4-openssl-dev libssl-dev pkg-config
+COPY --from=ui /usr/local/ /usr/local/
 WORKDIR /src
-COPY connector/go/ ./
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 GOARCH=$TARGETARCH go build -mod=readonly -trimpath -o /duavia-cdc-go .
-FROM debian:bookworm-slim AS c-binlog
-RUN apt-get update && apt-get install -y --no-install-recommends build-essential pkg-config libmariadb-dev libjson-c-dev zlib1g-dev libzstd-dev libcurl4-openssl-dev libssl-dev
-WORKDIR /src
-COPY connector/c/ ./
-RUN make duavia-cdc-c
+COPY runtime/native/ runtime/native/
+COPY runtime/duavia/portal/ runtime/duavia/portal/
+COPY runtime/sql/ runtime/sql/
+COPY contracts/ contracts/
+COPY connector/ connector/
+COPY deploy/native/build.sh deploy/native/
+RUN --mount=type=cache,target=/root/.npm --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build sh deploy/native/build.sh "$CONNECTOR" /app
+FROM debian:bookworm-slim AS native-engine
+RUN apt-get update && apt-get install -y --no-install-recommends nginx ca-certificates unixodbc libmariadb3 libjson-c5 libzstd1 zlib1g libcurl4 libssl3 libxml2-utils && rm -rf /var/lib/apt/lists/* && useradd --uid 10001 --user-group --no-create-home duavia
+WORKDIR /app
+COPY --from=ui /usr/local/bin/node /usr/local/bin/node
+COPY --from=native-build /app/ /app/
+COPY --from=ui /app/admin/dist duavia/static
+ENV PATH="/app/bin:/app/tools/node_modules/.bin:${PATH}" DUAVIA_BIND=0.0.0.0
+EXPOSE 8080
+ENTRYPOINT ["/app/bin/duavia-service"]
 FROM python:3.13-slim-bookworm AS engine
 RUN apt-get update && apt-get install -y --no-install-recommends nginx ca-certificates unixodbc libmariadb3 libjson-c5 libzstd1 zlib1g libcurl4 libssl3 && rm -rf /var/lib/apt/lists/*
-COPY --from=go-binlog /duavia-cdc-go /usr/local/bin/
-COPY --from=c-binlog /src/duavia-cdc-c /usr/local/bin/
 WORKDIR /app
 COPY runtime/pyproject.toml ./
 COPY deploy/standards*.py deploy/

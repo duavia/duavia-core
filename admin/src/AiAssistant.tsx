@@ -1,0 +1,112 @@
+import {useMemo,useState} from 'react'
+import {ArrowLeft,ChevronDown,KeyRound,LoaderCircle,ShieldCheck,Sparkles,Unplug,FileUp} from 'lucide-react'
+import type {Row} from './api'
+import {Dialog,Select,useAction,useLoad,useWorkspace} from './controls'
+import {Board} from './Drag'
+import {useLocale} from './language'
+import {maxTables,proposalDefinition,relatedTables,removeTable,rootChoices,type Ownership} from './proposal'
+import {AiPreview} from './AiPreview'
+import {PartnerFlow} from './PartnerFlow'
+import {AiProvider,type Provider} from './AiProvider'
+import {AiIntegration} from './AiIntegration'
+
+interface Props {
+  tables:Row[]
+  root:string
+  references:Row[]
+  close:()=>void
+  finish:()=>void
+  accept:(proposal:Row)=>void
+}
+
+export function AiAssistant(props:Props){
+  const {data,state}=useLoad<Provider>('aiSettings')
+  const {t}=useLocale()
+  if(!data)return <Dialog title={t('aiTitle')} close={props.close}>{state}</Dialog>
+  return <Assistant {...props} initial={data}/>
+}
+
+function Assistant({tables,root,references,close,finish,accept,initial}:Props&{initial:Provider}){
+  const {api}=useWorkspace()
+  const {lang,t}=useLocale()
+  const {execute,busy,alert,clear}=useAction()
+  const [config,online]=useState(initial)
+  const [screen,navigate]=useState(initial.connected?'aiTitle':'aiKey')
+  const [description,describe]=useState('')
+  const [manual,setManual]=useState(false)
+  const roots=useMemo(()=>rootChoices(tables),[tables])
+  const [selected,choose]=useState<string[]>(()=>roots.includes(root)?[root]:[])
+  const [suggestion,preview]=useState<{definition:Row,partner:string,ownership:Ownership}>()
+  const step=(next:string)=>{clear();navigate(next)}
+  const back=()=>step('aiTitle')
+  const configure=(settings:Row)=>execute(async()=>{
+    const result=await api<Provider>('aiSettings',settings)
+    online(result)
+    if(result.connected)back()
+    else close()
+  })
+  const trimmed=description.trim()
+  const ready=manual?selected.length>0:trimmed.length>0
+  const suggest=()=>execute(async()=>{
+    const request={language:lang,description:trimmed,...(manual?{tables:selected}:{})}
+    const {proposal}=await api('aiSuggest',request)
+    const definition=proposalDefinition(proposal,tables,manual?selected:[])
+    if(references.some(item=>item.key===definition.key))throw new Error('aiDuplicate')
+    preview({definition,partner:proposal.partner,ownership:proposal.ownership})
+    step('aiPreview')
+  })
+  const options=useMemo(()=>manual&&selected.length<maxTables?relatedTables(tables,selected):[],[manual,tables,selected])
+  if(screen==='aiIntegration'&&config.provider)return <AiIntegration tables={tables} selected={manual?selected:[]} references={references}
+    provider={config.provider} description={description} back={back} close={close} finish={finish}/>
+  if(screen==='partnerCredentials'&&suggestion?.partner)return <PartnerFlow {...suggestion}
+    back={()=>step('aiPreview')} close={close} finish={finish}/>
+  const wide=screen==='aiPreview'||screen==='aiTitle'
+  return <Dialog wide={wide} key={screen} title={t(screen)} close={()=>{if(!busy)close()}}>
+    {screen==='aiKey'&&<AiProvider config={config} busy={busy} alert={alert} back={back}
+      disconnect={()=>step('aiDisconnect')} save={configure}/>}
+    {screen==='aiDisconnect'&&<div className="form">
+      <p>{t('aiForget')}</p>{alert}
+      <div className="actions">
+        <button type="button" disabled={busy} onClick={()=>step('aiKey')}><ArrowLeft/>{t('back')}</button>
+        <button type="button" className="primary" disabled={busy} onClick={()=>configure({apiKey:''})}>
+          {busy?<LoaderCircle className="spin"/>:<Unplug/>}{t('aiDisconnect')}
+        </button>
+      </div>
+    </div>}
+    {screen==='aiTitle'&&<div className="form aiPrompt" aria-busy={busy}>
+      <div className="form aiSelection" inert={busy}>
+        <label className="aiDescription">
+          <span>{t('aiDescription')}{manual&&<small>{t('optional')}</small>}</span>
+          <textarea value={description} required={!manual} maxLength={3000} rows={4} aria-describedby="ai-notice"
+            placeholder={t('aiExample')} onChange={e=>{clear();describe(e.target.value)}}/>
+        </label>
+        <div>
+          <button type="button" className="aiToggle" aria-controls="ai-tables" aria-expanded={manual}
+            onClick={()=>{clear();setManual(!manual)}}><ChevronDown/>{t('aiManual')}</button>
+          <div id="ai-tables">{manual&&<div className="form">
+            {roots.length?<Select name={t('root')} values={roots} value={selected[0]}
+              change={name=>{clear();choose([name])}}/>:<p className="muted">{t('aiNoRoot')}</p>}
+            {(options.length>0||selected.length>1)&&<Board choices={options} zones={options.length?['@linked']:[]}
+              key={selected[0]} label={v=>v==='@linked'?t('aiInclude'):v} selected={selected.slice(1)}
+              from={t('aiRelated')} to={t('aiSelected')+' · '+(selected.length-1)+'/'+(maxTables-1)}
+              send={name=>{clear();choose([...selected,name])}}
+              remove={name=>{clear();choose(removeTable(tables,selected,name))}}/>}
+          </div>}</div>
+        </div>
+      </div>
+      <div className="aiNotice"><ShieldCheck size={21}/><p id="ai-notice">{config.provider} · {t(manual?'aiPrivacy':'aiCatalogPrivacy')}</p></div>
+      <div className="aiSubmit">
+        {alert}
+        <div className="actions">
+          <button type="button" className="plain" disabled={busy} onClick={()=>step('aiKey')}><KeyRound/>{t('aiKey')}</button>
+          <button type="button" disabled={busy||manual&&!selected.length} onClick={()=>step('aiIntegration')}><FileUp/>{t('aiIntegration')}</button>
+          <button type="button" className="primary" disabled={!ready||busy} onClick={suggest}>
+            {busy?<LoaderCircle className="spin"/>:<Sparkles/>}{t(busy?'aiWaiting':'aiGenerate')}
+          </button>
+        </div>
+      </div>
+    </div>}
+    {screen==='aiPreview'&&suggestion&&<AiPreview {...suggestion} onBack={back}
+      onAccept={()=>suggestion.partner?step('partnerCredentials'):accept(suggestion.definition)}/>}
+  </Dialog>
+}

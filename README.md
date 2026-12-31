@@ -7,11 +7,12 @@ To run Duavia, install the [PHP edition](https://github.com/duavia/duavia-php) o
 | Directory | Shared components |
 |---|---|
 | admin, locales | React Admin Center and translations |
-| runtime/native | Go coordinator for C and Go installations, including setup and maintenance without Python |
+| runtime/c | C coordinator, setup, schema preparation and recovery, built and operated without Go or Python |
+| runtime/native | Go coordinator, setup, schema preparation and recovery, built and operated without Python |
 | runtime/duavia | Authorization, mappings, CDC, delivery, MCP, partner portal, reconciliation, business logic and SDK generation |
 | runtime/sql | Installation and migration definitions |
 | contracts | Public API schemas and input validation |
 | connector | C and Go workers for capture, processing, retries and delivery |
 | deploy | Installer, standards and shared engine image |
 
-Use the [integration guide](docs/integrations.md) for deployment requirements. Submit changes to the common files in the [source repository](https://github.com/duavia/duavia-php). Both editions should use the same revision of the shared modules.
+In either edition, run `sh duavia doctor --native --connector c` on the target Linux host before a native C installation. Both `install` and `upgrade` check dependencies for the selected connector and deployment mode. See the [host requirements](https://github.com/duavia/duavia-php/blob/main/docs/operations.md#select-a-host) and [integration guide](docs/integrations.md). Submit changes to the common files in the [source repository](https://github.com/duavia/duavia-php). Both editions should use the same revision of the shared modules.
